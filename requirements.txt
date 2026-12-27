@@ -5,3 +5,4 @@ matplotlib>=3.8
 trimesh>=4.4
 pytest>=8.0
 networkx>=3.2
+lxml>=5.0
