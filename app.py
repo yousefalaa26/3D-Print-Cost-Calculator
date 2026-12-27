@@ -19,22 +19,48 @@ BED_SIZES = {
 
 
 def load_preview_meshes(file_bytes, filename):
+    """Load preview geometry from the original STL/3MF container.
+
+    A 3MF .model member is XML, not a standalone 3MF ZIP archive. Pass the
+    complete uploaded 3MF bytes to trimesh so its 3MF loader can read package
+    relationships, resources, and build items correctly.
+    """
     suffix = pathlib.Path(filename).suffix.lower()
     if suffix == ".stl":
-        scene = trimesh.load(io.BytesIO(file_bytes), file_type="stl", force="scene", process=True)
+        scene = trimesh.load(
+            io.BytesIO(file_bytes), file_type="stl",
+            force="scene", process=True
+        )
     elif suffix == ".3mf":
-        with zipfile.ZipFile(io.BytesIO(file_bytes)) as archive:
-            model_name = next((n for n in archive.namelist()
-                               if n.lower().endswith(".model") and n.startswith("3D/")), None)
-            if not model_name:
-                raise ValueError("3MF model geometry was not found.")
-            model_bytes = archive.read(model_name)
-        scene = trimesh.load(io.BytesIO(model_bytes), file_type="3mf", force="scene", process=False)
+        # Validate the container first and give a useful message for invalid uploads.
+        try:
+            with zipfile.ZipFile(io.BytesIO(file_bytes)) as archive:
+                model_files = [
+                    n for n in archive.namelist()
+                    if n.lower().endswith(".model") and n.lower().startswith("3d/")
+                ]
+                if not model_files:
+                    raise ValueError("The 3MF archive does not contain a 3D model file.")
+                archive.testzip()
+        except zipfile.BadZipFile as exc:
+            raise ValueError(
+                "This file is not a valid 3MF ZIP archive. Re-export it from Bambu Studio as 3MF."
+            ) from exc
+
+        # Important: load the complete .3mf archive, not the extracted .model XML.
+        scene = trimesh.load(
+            io.BytesIO(file_bytes), file_type="3mf",
+            force="scene", process=False
+        )
     else:
         return []
+
     if isinstance(scene, trimesh.Trimesh):
         return [scene]
-    return [g for g in scene.geometry.values() if isinstance(g, trimesh.Trimesh)]
+    return [
+        geometry for geometry in scene.geometry.values()
+        if isinstance(geometry, trimesh.Trimesh)
+    ]
 
 
 def _mesh_color(mesh, fallback):
@@ -172,7 +198,16 @@ if uploads:
             st.info(f"{job.source} · {job.total_grams:.2f} g · {job.total_hours:.2f} machine hours")
             if pathlib.Path(job.filename).suffix.lower() in (".stl", ".3mf"):
                 with st.expander("3D model preview & build plate", expanded=True):
-                    render_3d_preview(file_bytes, job.filename, BED_SIZES.get(printer, (256, 256, 256)))
+                    try:
+                        render_3d_preview(
+                            file_bytes, job.filename,
+                            BED_SIZES.get(printer, (256, 256, 256))
+                        )
+                    except Exception as preview_error:
+                        # Preview is optional: never let a renderer/parser issue
+                        # prevent the user from seeing the cost calculation.
+                        st.error(f"Could not render 3D preview: {preview_error}")
+                        st.caption("The cost estimate is still available. Try re-exporting the model as 3MF or uploading STL.")
             with st.expander("Imported print settings", expanded=True):
                 st.caption(job.settings.source)
                 st.json({
