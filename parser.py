@@ -118,6 +118,12 @@ def _apply_project_settings_to_sliced_job(job, metadata, fallback_settings=None)
         if colors:
             job.filaments[0].color = colors[0]
     job.geometry["imported_3mf_settings"] = applied
+    # Keep the complete imported filament palette for the UI and preview.
+    job.colors = [
+        {"slot": index, "material": materials[index] if index < len(materials) else "PLA",
+         "color": colors[index]}
+        for index in range(len(colors))
+    ]
     if not applied:
         job.warnings.append("No recognized slicer settings were found in project_settings.config.")
     return job
