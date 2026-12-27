@@ -63,23 +63,37 @@ def load_preview_meshes(file_bytes, filename):
     ]
 
 
-def _mesh_color(mesh, fallback):
+def _normalize_color(value, fallback="#808080"):
+    """Normalize common Bambu/3MF color strings to Plotly-compatible RGB."""
+    if not isinstance(value, str):
+        return fallback
+    value = value.strip()
+    if value.startswith("#") and len(value) in (7, 9):
+        return value[:7]
+    if len(value) == 8:
+        return "#" + value[:6]
+    return fallback
+
+
+def _mesh_face_colors(mesh, fallback):
+    """Preserve per-face colors when the 3MF loader exposes them."""
     try:
         colors = np.asarray(mesh.visual.face_colors)
-        if colors.ndim == 2 and len(colors):
-            rgb = np.mean(colors[:, :3], axis=0).astype(int)
-            return "rgb(%d,%d,%d)" % tuple(rgb)
+        if colors.ndim == 2 and len(colors) == len(mesh.faces):
+            return ["rgb(%d,%d,%d)" % tuple(row[:3].astype(int)) for row in colors]
     except Exception:
         pass
     return fallback
 
 
-def render_3d_preview(file_bytes, filename, bed_size):
+def render_3d_preview(file_bytes, filename, bed_size, filament_colors=None):
     meshes = load_preview_meshes(file_bytes, filename)
     if not meshes:
         st.warning("3D preview is not available for this file type.")
         return
     palette = ["#4C9AFF", "#F5A623", "#36B37E", "#9F7AEA", "#E85D75", "#00A6A6"]
+    imported_colors = [_normalize_color(c, palette[i % len(palette)])
+                       for i, c in enumerate(filament_colors or [])]
     fig = go.Figure()
     all_vertices = []
     for index, mesh in enumerate(meshes):
@@ -88,13 +102,19 @@ def render_3d_preview(file_bytes, filename, bed_size):
         if not len(vertices) or not len(faces):
             continue
         all_vertices.append(vertices)
-        face_color = _mesh_color(mesh, palette[index % len(palette)])
-        fig.add_trace(go.Mesh3d(
+        fallback_color = imported_colors[index % len(imported_colors)] if imported_colors else palette[index % len(palette)]
+        face_colors = _mesh_face_colors(mesh, fallback_color)
+        trace_args = dict(
             x=vertices[:, 0], y=vertices[:, 1], z=vertices[:, 2],
             i=faces[:, 0], j=faces[:, 1], k=faces[:, 2],
-            color=face_color, opacity=1.0, flatshading=False,
+            opacity=1.0, flatshading=False,
             name=f"Part {index + 1}", hoverinfo="name"
-        ))
+        )
+        if isinstance(face_colors, list):
+            trace_args["facecolor"] = face_colors
+        else:
+            trace_args["color"] = face_colors
+        fig.add_trace(go.Mesh3d(**trace_args))
     if not all_vertices:
         st.warning("The file contains no renderable mesh geometry.")
         return
@@ -201,13 +221,31 @@ if uploads:
                     try:
                         render_3d_preview(
                             file_bytes, job.filename,
-                            BED_SIZES.get(printer, (256, 256, 256))
+                            BED_SIZES.get(printer, (256, 256, 256)),
+                            [c.get("color", "#808080") for c in job.colors] or [f.color for f in job.filaments]
                         )
                     except Exception as preview_error:
                         # Preview is optional: never let a renderer/parser issue
                         # prevent the user from seeing the cost calculation.
                         st.error(f"Could not render 3D preview: {preview_error}")
                         st.caption("The cost estimate is still available. Try re-exporting the model as 3MF or uploading STL.")
+            detected_colors = list(dict.fromkeys(
+                _normalize_color(c.get("color", "#808080"))
+                for c in (job.colors or [{"color": f.color} for f in job.filaments])
+            ))
+            st.subheader("Color & material usage")
+            st.metric("Detected colors / filament slots", len(detected_colors))
+            color_cols = st.columns(min(6, max(1, len(detected_colors))))
+            for idx, color_value in enumerate(detected_colors):
+                with color_cols[idx % len(color_cols)]:
+                    st.markdown(
+                        f'<div style="display:flex;align-items:center;gap:8px">'
+                        f'<span style="display:inline-block;width:20px;height:20px;'
+                        f'border-radius:50%;background:{color_value};border:1px solid #888"></span>'
+                        f'<span>{color_value}</span></div>',
+                        unsafe_allow_html=True
+                    )
+            st.caption("For pre-sliced 3MF this is read from the project filament palette; it is not necessarily proof that every listed color is used by the model.")
             with st.expander("Imported print settings", expanded=True):
                 st.caption(job.settings.source)
                 st.json({
