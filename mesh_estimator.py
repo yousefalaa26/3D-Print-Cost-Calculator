@@ -197,10 +197,14 @@ def analyze_mesh(path, config, scale=1.0, material="PLA", color="#808080",
     if len(materials) < n:
         materials += [materials[-1] if materials else material] * (n - len(materials))
 
+    # Trimesh reports volume in mm^3 and surface area in mm^2.
+    # Convert the solid volume to cm^3 before combining it with the shell
+    # estimate (area * wall thickness / 1000 is already cm^3).
+    solid_volume_cm3 = volume / 1000.0
     width = s.nozzle_diameter * 1.05
-    shell = min(volume, area * (s.wall_loops * width) / 1000.0)
-    interior = max(0, volume - shell)
-    model_cm3 = min(volume, shell + interior * (s.infill / 100))
+    shell_cm3 = min(solid_volume_cm3, area * (s.wall_loops * width) / 1000.0)
+    interior_cm3 = max(0.0, solid_volume_cm3 - shell_cm3)
+    model_cm3 = min(solid_volume_cm3, shell_cm3 + interior_cm3 * (s.infill / 100.0))
 
     support_mode = str(s.supports).lower()
     support_factor = {"light": 0.5, "heavy": 1.8}.get(support_mode, 1.0)
