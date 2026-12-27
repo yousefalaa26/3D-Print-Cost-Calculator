@@ -50,6 +50,9 @@ if uploads:
    quote["currency"]=cfg["currency"]
    st.divider();st.subheader(job.filename)
    st.info(f"{job.source} · {job.total_grams:.2f} g · {job.total_hours:.2f} machine hours")
+   with st.expander("Imported print settings", expanded=True):
+    st.caption(job.settings.source)
+    st.json({"Printer":job.settings.printer,"Nozzle diameter (mm)":job.settings.nozzle_diameter,"Nozzle type":job.settings.nozzle_type,"Layer height (mm)":job.settings.layer_height,"Wall loops":job.settings.wall_loops,"Infill (%)":job.settings.infill,"Infill pattern":job.settings.infill_pattern,"Supports":job.settings.supports,"Ironing":job.settings.ironing,"Fuzzy skin":job.settings.fuzzy_skin,"Build plate":job.settings.plate})
    if job.geometry: st.write("Geometry",job.geometry)
    for w in job.warnings: st.warning(w)
    a,b,c,d=st.columns(4)
