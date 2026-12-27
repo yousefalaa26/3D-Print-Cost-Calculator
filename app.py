@@ -80,7 +80,13 @@ def _mesh_face_colors(mesh, fallback):
     try:
         colors = np.asarray(mesh.visual.face_colors)
         if colors.ndim == 2 and len(colors) == len(mesh.faces):
-            return ["rgb(%d,%d,%d)" % tuple(row[:3].astype(int)) for row in colors]
+            rgb = colors[:, :3].astype(int)
+            unique = np.unique(rgb, axis=0)
+            # trimesh may assign a generic gray when the 3MF has palette
+            # colors stored separately in Bambu project settings.
+            if len(unique) == 1 and max(unique[0]) - min(unique[0]) <= 3:
+                return fallback
+            return ["rgb(%d,%d,%d)" % tuple(row) for row in rgb]
     except Exception:
         pass
     return fallback
